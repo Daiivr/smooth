@@ -113,6 +113,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             return Some(vec![]);
         }
         "home" => What::Home,
+        "calendar" => What::Calendar,
+        "player" => What::Player,
+        "recent" => What::Lists,
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
@@ -181,7 +184,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
-        "tray-quick" | "tray-pins" | "tray-bar" => {
+        "tray-quick" | "tray-pins" | "tray-bar" | "audio-tray" | "audio-mixer" => {
             for (id, label) in [
                 ("Microsoft.Windows.Explorer", "Explorer"),
                 (r"C:\Windows\System32\notepad.exe", "Notepad"),
@@ -210,6 +213,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     return Some(vec![]);
                 }
                 "tray-quick" => What::Quick(Quick::Main),
+                "audio-tray" | "audio-mixer" => {
+                    st.mixer = name == "audio-mixer";
+                    What::Quick(Quick::AudioTray)
+                }
                 _ => What::Quick(Quick::Tray),
             }
         }

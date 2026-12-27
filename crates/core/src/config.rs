@@ -375,7 +375,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { engine: Engine::Google, files: true, recent: false, all_apps: false }
     }
 }
 impl Default for Alerts {
@@ -428,6 +428,8 @@ impl Config {
         c.look.tint = defaults.look.tint;
         c.look.accent = defaults.look.accent;
         c.ai.detail = defaults.ai.detail;
+        c.search.recent = defaults.search.recent;
+        c.search.all_apps = defaults.search.all_apps;
         c
     }
 
@@ -516,7 +518,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("config.toml");
         let old = "[bar]\npins = ['editor']\ntray_pins = ['app:chat:1']\norder = ['cpu', 'apps', 'pill', 'status']\nicon_size = 30\n[ai]\ndetail = 'names'\n[general]\nclock = 'h12'\n";
-        std::fs::write(&source, old).unwrap();
+        let old = format!("{old}[search]\nrecent = true\nall_apps = true\nfiles = false\n");
+        std::fs::write(&source, &old).unwrap();
         let mut c = Config::load_compact(&dir);
         assert_eq!(c.bar.order, Bar::default().order);
         assert_eq!(c.bar.icon_size, 21.0);
@@ -524,6 +527,10 @@ mod tests {
         assert_eq!(c.general.clock, Clock::H24);
         assert_eq!(c.bar.pins.as_ref().unwrap(), &["editor"]);
         assert_eq!(c.bar.tray_pins, ["app:chat:1"]);
+        assert!(!c.search.recent && !c.search.all_apps);
+        assert!(!c.search.files);
+        c.search.all_apps = true;
+        c.search.recent = true;
         c.bar.order.push(Island::Cpu);
         c.general.clock = Clock::H12;
         c.save(&dir.join(Config::FILE)).unwrap();

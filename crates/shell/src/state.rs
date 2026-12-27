@@ -25,6 +25,9 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    Calendar,
+    Player,
+    Lists,
     Start,
     Code,
     /// What was copied, to choose from.
@@ -50,6 +53,7 @@ pub enum What {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quick {
     Main,
+    AudioTray,
     Tray,
     Wifi,
     Bluetooth,
@@ -376,6 +380,7 @@ pub struct State {
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub mixer: bool,
+    pub quick_root: Quick,
     pub net: os::net::Net,
     pub mouse: Option<os::mouse::Battery>,
     pub battery: Option<os::power::Battery>,
@@ -467,6 +472,7 @@ impl State {
             levels: Default::default(),
             sound: Default::default(),
             mixer: false,
+            quick_root: Quick::Main,
             net: Default::default(),
             mouse: None,
             battery: None,

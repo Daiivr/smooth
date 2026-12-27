@@ -50,6 +50,9 @@ pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
+        What::Calendar => tr("Calendar").into(),
+        What::Player => tr("Music").into(),
+        What::Lists => tr("Clipboard").into(),
         What::Start => tr("Start").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
@@ -88,6 +91,9 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+        What::Calendar => AGENDA | CLOCK | EDIT | VIEW,
+        What::Player => MEDIA | ICONS | VIEW,
+        What::Lists => NOTES | ICONS | CLOCK | LISTS | EDIT | VIEW,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
@@ -146,6 +152,7 @@ pub fn key(st: &State, w: &What) -> Key {
         ),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
+        What::Lists => ("lists".into(), format!("{:?}", st.tab)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
@@ -161,6 +168,9 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
+        What::Calendar => home::calendar_size(st, ctx),
+        What::Player => home::player_size(),
+        What::Lists => home::lists_size(),
         What::Start => start::size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
@@ -202,6 +212,9 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
+        What::Calendar => home::calendar_panel(ui),
+        What::Player => home::player_panel(ui),
+        What::Lists => home::lists_panel(ui),
         What::Start => start::draw(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
@@ -227,7 +240,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
 /// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
-        What::Home => home::body(ui),
+        What::Home | What::Lists => home::body(ui),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),
         What::Quick(q) => quick::body(ui, *q),
@@ -246,7 +259,11 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         let home = key(&st, &What::Home);
+        let stash = key(&st, &What::Lists);
+        assert_eq!(change(&home, &stash), Change::Page);
+        assert_eq!(change(&key(&st, &What::Calendar), &key(&st, &What::Player)), Change::Page);
         st.tab = Tab::Todo;
+        assert_eq!(change(&stash, &key(&st, &What::Lists)), Change::Content);
         let todo = key(&st, &What::Home);
         assert_eq!(change(&home, &todo), Change::Content);
         st.month = true;

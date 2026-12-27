@@ -5,8 +5,10 @@
 This fork of [Smooth](https://github.com/fursonek/smooth) for Windows 11 uses 34 px islands with 7 px gaps.
 The preview uses sample data. [Build and try it](#getting-it) or read the [upstream changelog](CHANGELOG.md).
 
-- Start, Search and Switch windows sit next to your pinned and running apps.
-- The player puts the cover, title, artist and waveform on one line.
+- Click the clipboard next to Search for your recent copies. Right-click it to switch windows.
+- Start opens with only pinned apps. Type to search all apps and files, then clear the box to return to your pins.
+- Click the song for playback controls or the clock for your calendar. Each opens in its own compact panel.
+- Click the network and volume group for sound output, volume, the mixer and tray icons. Win+A opens full Quick Settings.
 - Click the overlapping notification icons or the clock badge to see your messages.
 - The status bar shows Ethernet or Wi-Fi according to the active connection, volume and the battery level of an active wireless Logitech mouse.
   Smooth checks the local G HUB agent once a minute and hides the reading when unavailable.
@@ -42,12 +44,10 @@ to hide these controls.
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
 three speeds.
 
-**The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
-notification, a volume change, a microphone or camera in use, a login code to copy. Click it and it becomes the home panel:
-
-- player with seeking, timer and focus mode;
-- stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
-- to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event.
+**The middle pill** changes with the active song, timer, next event, alert or volume change.
+Click a song to seek, pause or skip. An event opens the calendar and a volume change opens the audio panel.
+When idle, the pill opens Home with the timer, focus mode, recent copies, to-do list, notifications and calendar.
+Type “Dentist at 3 pm tomorrow” to add an event.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.

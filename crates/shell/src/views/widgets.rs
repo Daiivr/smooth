@@ -30,7 +30,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
-            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
+            Island::Ai => (366.0, (AI_PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 180.0 } else { plans_height(st) }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
@@ -130,7 +130,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             a.cut_top(6.0);
             ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
         }
-        Island::Ai => limits(ui, a),
+        Island::Ai => limits(ui, ui.p.area().inset(AI_PAD, AI_PAD)),
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
@@ -264,8 +264,10 @@ pub fn window_name(w: &Window) -> String {
 fn plans(st: &State) -> impl Iterator<Item = &Plan> {
     st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 != Seat::Hidden).map(|x| x.0)
 }
-const HEAD: f32 = 30.0;
-const LIMIT: f32 = 44.0;
+const AI_PAD: f32 = 12.0;
+const PLAN_GAP: f32 = 8.0;
+const HEAD: f32 = 28.0;
+const LIMIT: f32 = 36.0;
 const LINE: f32 = 20.0;
 /// The worst that is about to happen to an account.
 fn trouble(p: &Plan, now: i64) -> Option<String> {
@@ -274,21 +276,25 @@ fn trouble(p: &Plan, now: i64) -> Option<String> {
 }
 fn plan_height(p: &Plan, now: i64) -> f32 {
     let lines = trouble(p, now).is_some() as u8 + (p.spare > 0) as u8;
-    26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE + 10.0
+    16.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE
 }
 fn plans_height(st: &State) -> f32 {
-    plans(st).map(|p| plan_height(p, utc(st))).sum()
+    plans(st).enumerate().map(|(i, p)| plan_height(p, utc(st)) + if i == 0 { 0.0 } else { PLAN_GAP }).sum()
 }
 
 fn limits(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
-    let gear = rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0);
-    let what = if st.cfg.ai.count == Count::Left { tr("what is left") } else { tr("what is used") };
-    let w = ui.p.measure(tr("AI limits"), 15.0, 600) + 9.0;
-    ui.text(what, rect(a.x + w, a.y + 1.0, a.w - w - 30.0, 24.0), 12.5, 400, ui.c.faint);
-    title(ui, &mut a, tr("AI limits"), "");
+    let mut head = a.cut_top(26.0).inset(4.0, 0.0);
+    let gear = head.cut_right(26.0).center(30.0, 30.0);
+    let what = if st.cfg.ai.count == Count::Left { tr("What is left") } else { tr("What is used") };
+    head.cut_right(6.0);
+    let width = (ui.p.measure(what, 11.5, 600) + 18.0).min(head.w * 0.56);
+    let tag = head.cut_right(width).inset(0.0, 2.0);
+    ui.p.fill(tag, 11.0, ui.c.track);
+    ui.center(what, tag, 11.5, 600, ui.c.dim);
+    ui.text(tr("AI limits"), head, 16.0, 600, ui.c.text);
     ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
-    a.cut_top(4.0);
+    a.cut_top(8.0);
     if plans(st).next().is_none() {
         let foot = a.cut_bottom(36.0);
         ui.empty(a, g::BOLT, tr("No numbers yet"), tr("Choose where they should come from"));
@@ -299,16 +305,18 @@ fn limits(ui: &mut Ui, mut a: Rect) {
 }
 fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let (st, c, now) = (ui.st, ui.c, utc(ui.st));
-    ui.card(r);
-    let mut q = r.inset(15.0, 13.0);
+    let tint = plan_color(&c, &p.maker);
+    ui.p.fill(r, 15.0, c.card);
+    ui.p.fill_gradient(r, 15.0, &[(0.0, tint.alpha(0.10)), (1.0, tint.alpha(0.015))], true);
+    let mut q = r.inset(12.0, 8.0);
     let mut h = q.cut_top(HEAD).inset(0.0, 1.0);
     h.h = 22.0;
-    plan_icon(ui, &p.maker, h.cut_left(22.0));
-    h.cut_left(9.0);
+    plan_icon(ui, &p.maker, h.cut_left(22.0).center(20.0, 20.0));
+    h.cut_left(7.0);
     if now - p.seen > 1800 {
         let old = tr("Last seen {} ago").replace("{}", &span(now - p.seen));
-        let w = ui.p.measure(&old, 11.5, 400) + 4.0;
-        ui.right(&old, h.cut_right(w), 11.5, 400, c.faint);
+        let w = (ui.p.measure(&old, 11.5, 400) + 4.0).min(h.w * 0.58);
+        ui.right(&old, h.cut_right(w), 11.5, 400, c.dim);
     }
     let w = ui.p.measure(&p.name, 14.0, 600).min(h.w) + 7.0;
     ui.text(&p.name, h.cut_left(w), 14.0, 600, c.text);
@@ -321,25 +329,25 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         let v = w.used / 100.0;
         let shown = st.cfg.ai.shown(v);
         let mut t = l.cut_top(20.0);
-        ui.right(&percent(shown), t.cut_right(42.0), 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
+        ui.right(&percent(shown), t.cut_right(48.0), 13.5, 600, if v > 0.8 { load_color(&c, v) } else { tint });
         let left = w.resets_at - now;
         let when = match left {
             _ if w.resets_at == 0 => String::new(),
             1.. => tr("resets in {}").replace("{}", &span(left)),
             _ => tr("just reset").into(),
         };
-        let long = ui.p.measure(&when, 12.0, 400) + 6.0;
-        ui.right(&when, t.cut_right(long), 12.0, 400, c.faint);
-        ui.text(&window_name(&w), t, 13.0, 400, c.dim);
-        let bar = rect(l.x, l.y + 5.0, l.w, 7.0);
-        ui.p.fill(bar, 3.5, load_track(&c, v));
+        let long = (ui.p.measure(&when, 11.5, 400) + 6.0).min(t.w * 0.65);
+        ui.right(&when, t.cut_right(long), 11.5, 400, c.dim);
+        ui.text(&window_name(&w), t, 12.5, 400, c.text);
+        let bar = rect(l.x, l.y + 4.0, l.w, 5.0);
+        ui.p.fill(bar, 2.5, tint.alpha(0.18));
         if shown > 0.0 {
-            ui.p.fill(rect(bar.x, bar.y, (bar.w * shown.min(1.0)).max(7.0), 7.0), 3.5, load_color(&c, v));
+            ui.p.fill(rect(bar.x, bar.y, (bar.w * shown.min(1.0)).max(bar.h), bar.h), 2.5, tint);
         }
         // Where an even pace would be by now.
         if let Some(g) = w.gone(now) {
             let x = bar.x + bar.w * st.cfg.ai.shown(g);
-            ui.p.fill(rect(x.clamp(bar.x + 1.0, bar.right() - 3.0), bar.y - 2.0, 2.0, 11.0), 1.0, c.text.alpha(0.55));
+            ui.p.fill(rect(x.clamp(bar.x + 1.0, bar.right() - 3.0), bar.y - 1.5, 2.0, 8.0), 1.0, c.text.alpha(0.62));
         }
     }
     if let Some(t) = trouble(p, now) {
@@ -513,10 +521,11 @@ pub fn body(ui: &mut Ui, w: &What) {
     let st = ui.st;
     let mut a = ui.p.area();
     if *w == What::Widget(Island::Ai) {
-        let all: Vec<_> = plans(st).cloned().collect();
-        for p in &all {
-            let r = a.cut_top(plan_height(p, utc(st)));
-            plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
+        for (i, p) in plans(st).enumerate() {
+            if i > 0 {
+                a.cut_top(PLAN_GAP);
+            }
+            plan(ui, a.cut_top(plan_height(p, utc(st))), p);
         }
         return;
     }

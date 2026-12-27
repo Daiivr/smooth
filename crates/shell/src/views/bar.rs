@@ -145,7 +145,9 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             },
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
-            Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
+            Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Player)),
+            Pill::Volume => (tr("Volume").into(), Act::Toggle(What::Quick(Quick::AudioTray))),
+            Pill::Next(..) => (tr("Calendar").into(), Act::Toggle(What::Calendar)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Memory => w("Memory"),
@@ -157,9 +159,9 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Clock => Some((tr("Clock").into(), Act::Toggle(What::Home))),
+        Island::Clock => Some((tr("Calendar").into(), Act::Toggle(What::Calendar))),
         Island::Notifications => Some((tr("Notifications").into(), Act::Tab(Tab::Notes))),
-        Island::Status => Some((tr("Quick settings").into(), Act::Toggle(What::Quick(Quick::Main)))),
+        Island::Status => Some((tr("Sound").into(), Act::Toggle(What::Quick(Quick::AudioTray)))),
         Island::Apps | Island::Tray => None,
     }
 }
@@ -188,6 +190,16 @@ pub fn load_track(c: &Palette, v: f32) -> Color {
         load_color(c, v).alpha(0.3)
     } else {
         c.track
+    }
+}
+
+pub(super) fn plan_color(c: &Palette, maker: &str) -> Color {
+    if maker.eq_ignore_ascii_case("Claude") {
+        rgb(if c.dark { 0xed906e } else { 0xb14923 })
+    } else if maker.eq_ignore_ascii_case("Codex") {
+        rgb(if c.dark { 0x819bff } else { 0x385bcb })
+    } else {
+        c.accent
     }
 }
 /// How far a limit is used, in words.
@@ -437,13 +449,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let shown = cfg.shown(v);
                 f.gap(if any { 10.0 } else { 0.0 });
                 any = true;
-                let tint = if v > 0.8 {
-                    load_color(&c, v)
-                } else if p.maker.eq_ignore_ascii_case("Claude") {
-                    rgb(if c.dark { 0xe48a65 } else { 0xb14923 })
-                } else {
-                    c.accent
-                };
+                let tint = if v > 0.8 { load_color(&c, v) } else { plan_color(&c, &p.maker) };
                 if cfg.detail == Detail::Numbers {
                     f.add(16.0, |ui, r| plan_icon(ui, &p.maker, r.center(16.0, 16.0)));
                     f.gap(6.0);
@@ -543,10 +549,15 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     });
     if app_shortcuts(ctx, tasks.len()) {
         // Like Win+S, Search opens Start with its search field focused.
-        for (glyph, label, what) in [(g::SEARCH, tr("Search"), What::Start), (g::SWITCH, tr("Switch windows"), What::Switcher)] {
+        let clipboard = if st.cfg.home.stash { Act::Tab(Tab::Stash) } else { Act::Toggle(What::Clips) };
+        for (glyph, label, act, size) in [(g::SEARCH, tr("Search"), Act::Toggle(What::Start), 14.0), (g::STASH, tr("Clipboard"), clipboard, 16.0)] {
             f.add(SLOT, |ui, r| {
-                ui.p.icon(glyph, r, 14.0, c.text);
-                ui.spot(r.inset(0.0, 2.0), label, 11.0, Act::Toggle(what)).tip = Some(label.into());
+                ui.p.icon(glyph, r, size, c.text);
+                let spot = ui.spot(r.inset(0.0, 2.0), label, 11.0, act);
+                spot.tip = Some(label.into());
+                if glyph == g::STASH {
+                    spot.alt = Act::Toggle(What::Switcher);
+                }
             });
         }
     }
@@ -876,6 +887,30 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clock_sound_and_music_open_distinct_panels() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.track = Some(smooth_platform::media::Track {
+            app: "player".into(),
+            title: "song".into(),
+            artist: "artist".into(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 60.0,
+            at: std::time::Instant::now(),
+            can_next: true,
+            can_prev: true,
+            can_seek: true,
+            sources: 1,
+        });
+        assert!(matches!(whole(&st, Island::Pill), Some((_, Act::Toggle(What::Player)))));
+        assert!(matches!(whole(&st, Island::Clock), Some((_, Act::Toggle(What::Calendar)))));
+        assert!(matches!(whole(&st, Island::Status), Some((_, Act::Toggle(What::Quick(Quick::AudioTray))))));
+    }
+
     #[test]
     fn status_follows_the_active_network_even_with_wifi_enabled() {
         use super::*;

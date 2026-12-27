@@ -52,6 +52,12 @@ fn brightness_never_controls_a_different_screen() {
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
+        Quick::AudioTray => {
+            let rows = tray(st).len().div_ceil(TRAY_COLS);
+            let icons = if rows > 0 { GAP + 28.0 + rows as f32 * TRAY_ROW } else { 0.0 };
+            let mixer = if st.mixer { GAP + 24.0 + session_height(st).min(168.0) } else { 0.0 };
+            PAD * 2.0 + OUTPUT + GAP + VOLUME + mixer + icons
+        }
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
@@ -62,13 +68,14 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
-    (W, h.min(ctx.h - 24.0))
+    (if q == Quick::AudioTray { 344.0 } else { W }, h.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui, q: Quick) {
     let a = ui.p.area().inset(PAD, PAD);
     match q {
         Quick::Main => main(ui, a),
+        Quick::AudioTray => audio_tray(ui, a),
         Quick::Tray => {
             let mut a = a;
             head(ui, &mut a, tr("Show on the bar"), None);
@@ -94,7 +101,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
 fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
     let mut h = a.cut_top(36.0);
     a.cut_top(12.0);
-    ui.icon_button(h.cut_left(34.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Open(What::Quick(Quick::Main)));
+    ui.icon_button(h.cut_left(34.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Open(What::Quick(ui.st.quick_root)));
     h.cut_left(8.0);
     if let Some((on, act)) = switch {
         ui.toggle(h.cut_right(46.0), 0.0, 12.0, on, title, act);
@@ -143,6 +150,70 @@ pub fn mode_name(m: Mode) -> &'static str {
     }
 }
 
+fn output(ui: &mut Ui, r: Rect) {
+    let st = ui.st;
+    let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
+    wide(
+        ui,
+        r,
+        if out.is_some_and(|d| d.headphones) { g::HEADPHONES } else { g::SPEAKER },
+        tr("Sound"),
+        out.map_or(tr("No output"), |d| &d.name),
+        !st.sound.muted && out.is_some(),
+        Act::Mute,
+        Some(Act::Open(What::Quick(Quick::Sound))),
+    );
+}
+
+fn volume_slider(ui: &mut Ui, mut volume: Rect) {
+    let st = ui.st;
+    let button = volume.cut_right(38.0);
+    volume.cut_right(6.0);
+    ui.slider(volume, if st.sound.muted { 0.0 } else { st.sound.volume }, Some(volume_glyph(st)), tr("Volume"), Slide::Volume);
+
+    let label = tr("Volume mixer");
+    let toggle = ui.icon_button(button, if st.mixer { g::UP } else { g::DOWN }, label, Act::Mixer);
+    toggle.role = Role::Toggle(st.mixer);
+    toggle.tip = Some(label.into());
+}
+
+fn tray_grid(ui: &mut Ui, a: &mut Rect, row_height: f32, bottom: f32) {
+    let (st, c) = (ui.st, ui.c);
+    let icons = tray(st);
+    if !icons.is_empty() {
+        let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
+        let label = tr("Pin icons");
+        let width = ui.p.measure(label, 13.0, 600) + 40.0;
+        ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
+        ui.text(tr("In the background"), heading, 12.5, 600, c.dim);
+        for row in icons.chunks(TRAY_COLS) {
+            for (i, r) in row.iter().zip(a.cut_top(row_height).columns(TRAY_COLS, 0.0)) {
+                tray_icon(ui, *i, r.center(row_height.min(38.0), row_height.min(38.0)));
+            }
+        }
+        a.cut_top(bottom);
+    }
+}
+
+const OUTPUT: f32 = 52.0;
+const VOLUME: f32 = 34.0;
+const TRAY_ROW: f32 = 36.0;
+const GAP: f32 = 8.0;
+
+fn audio_tray(ui: &mut Ui, mut a: Rect) {
+    output(ui, a.cut_top(OUTPUT));
+    a.cut_top(GAP);
+    volume_slider(ui, a.cut_top(VOLUME));
+    if ui.st.mixer {
+        a.cut_top(GAP);
+        ui.text(tr("Volume mixer"), a.cut_top(24.0).inset(4.0, 0.0), 12.5, 600, ui.c.dim);
+        let h = session_height(ui.st);
+        ui.out.body = Some((a.cut_top(h.min(168.0)), h));
+    }
+    a.cut_top(GAP);
+    tray_grid(ui, &mut a, TRAY_ROW, 0.0);
+}
+
 fn main(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let n = &st.net;
@@ -173,17 +244,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     wide(ui, row[1], g::BLUETOOTH, "Bluetooth", sub, bt, Act::Bluetooth(!bt), n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
     a.cut_top(8.0);
     let row = a.cut_top(62.0).columns(2, 8.0);
-    let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
-    wide(
-        ui,
-        row[0],
-        if out.is_some_and(|d| d.headphones) { g::HEADPHONES } else { g::SPEAKER },
-        tr("Sound"),
-        out.map_or(tr("No output"), |d| &d.name),
-        !st.sound.muted && out.is_some(),
-        Act::Mute,
-        Some(Act::Open(What::Quick(Quick::Sound))),
-    );
+    output(ui, row[0]);
     let plan = st.mode.map(mode_name).or(st.plans.iter().find(|p| p.active).map(|p| p.name.as_str())).unwrap_or("");
     let saver = st.battery.is_some_and(|b| b.saver) || st.mode == Some(Mode::Efficiency);
     wide(ui, row[1], if saver { g::LEAF } else { g::SPEED }, tr("Power"), plan, saver, Act::Open(What::Quick(Quick::Power)), Some(Act::Open(What::Quick(Quick::Power))));
@@ -192,17 +253,9 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ui.slider(a.cut_top(38.0), s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
         a.cut_top(10.0);
     }
-    let mut volume = a.cut_top(38.0);
-    let button = volume.cut_right(38.0);
-    volume.cut_right(6.0);
-    ui.slider(volume, if st.sound.muted { 0.0 } else { st.sound.volume }, Some(volume_glyph(st)), tr("Volume"), Slide::Volume);
+    volume_slider(ui, a.cut_top(38.0));
     a.cut_top(10.0);
-
     let label = tr("Volume mixer");
-    let toggle = ui.icon_button(button, if st.mixer { g::UP } else { g::DOWN }, label, Act::Mixer);
-    toggle.role = Role::Toggle(st.mixer);
-    toggle.tip = Some(label.into());
-
     // Use the tile area so the volume control and the tray stay under the pointer.
     let mut tiles = a.cut_top(152.0);
     if st.mixer {
@@ -212,20 +265,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     } else {
         shortcuts(ui, tiles);
     }
-    let icons = tray(st);
-    if !icons.is_empty() {
-        let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
-        let label = tr("Pin icons");
-        let width = ui.p.measure(label, 13.0, 600) + 40.0;
-        ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
-        ui.text(tr("In the background"), heading, 12.5, 600, c.dim);
-        for row in icons.chunks(TRAY_COLS) {
-            for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
-                tray_icon(ui, *i, r.center(38.0, 38.0));
-            }
-        }
-        a.cut_top(8.0);
-    }
+    tray_grid(ui, &mut a, 42.0, 8.0);
     let mut foot = a.cut_top(36.0);
     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
     ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
@@ -435,7 +475,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
             a.cut_top(4.0);
             sessions(ui, a);
         }
-        Quick::Main if st.mixer => sessions(ui, a),
+        Quick::Main | Quick::AudioTray if st.mixer => sessions(ui, a),
         _ => {}
     }
 }
@@ -486,11 +526,15 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let closed = size(&st, ctx, Quick::Main);
+        let compact = size(&st, ctx, Quick::AudioTray);
+        assert!(compact.0 < closed.0 && compact.1 < closed.1);
         st.mixer = true;
+        assert_eq!(size(&st, ctx, Quick::AudioTray).1, compact.1 + GAP + 24.0 + 56.0);
         assert_eq!(size(&st, ctx, Quick::Main), closed);
         assert_eq!(session_height(&st), 56.0);
         st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 10];
         assert_eq!(size(&st, ctx, Quick::Main), closed);
         assert_eq!(session_height(&st), 560.0);
+        assert_eq!(size(&st, ctx, Quick::AudioTray).1, compact.1 + GAP + 24.0 + 168.0);
     }
 }

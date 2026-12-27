@@ -170,12 +170,12 @@ impl App {
                 self.dirty |= topic::TIMER;
             }
 
-            Act::Tab(Tab::Notes) if matches!(at.slot, Slot::Bar(smooth_core::config::Island::Clock | smooth_core::config::Island::Notifications)) => {
-                if self.is_open(&What::Home, at.monitor) && self.st.tab == Tab::Notes {
+            Act::Tab(tab) if matches!(at.slot, Slot::Bar(_)) => {
+                if self.is_open(&What::Lists, at.monitor) && self.st.tab == tab {
                     self.close(true);
                 } else {
-                    self.st.tab = Tab::Notes;
-                    self.open(What::Home, Some(at.monitor), Some(at.from));
+                    self.st.tab = tab;
+                    self.open(What::Lists, Some(at.monitor), Some(at.from));
                 }
             }
             Act::Tab(t) => {
