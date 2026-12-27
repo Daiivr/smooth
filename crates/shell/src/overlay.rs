@@ -121,6 +121,14 @@ pub struct Shown {
     pub cargo: Option<Cargo>,
 }
 
+impl Shown {
+    /// Keyboard shortcuts follow the foreground game, but mouse input belongs to each monitor.
+    fn accepts_input(&self, monitor: isize, game: bool, covered: &[isize], capturing: bool) -> bool {
+        let open = self.panel.iter().chain(&self.menu).any(|p| p.monitor == monitor);
+        !capturing && (!game || !covered.contains(&monitor) || open)
+    }
+}
+
 /// The layers of a screen, from the top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
@@ -177,6 +185,7 @@ pub struct Overlay {
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
     capturing: bool,
+    input_visible: bool,
     hide_at: Option<Instant>,
 }
 
@@ -239,6 +248,7 @@ impl Overlay {
             unseen: false,
             kept_off: false,
             capturing: false,
+            input_visible: true,
             hide_at: None,
         };
         win::visible(show, true);
@@ -876,19 +886,20 @@ impl Overlay {
             let _ = s.glass.press(true, None).and_then(|_| s.glass.press(false, motion.bounce()));
         }
     }
-    /// For games: not even the thread at the edge stays.
-    pub fn vanish(&self, gone: bool) {
-        win::visible(self.input, !gone && !self.capturing);
+    pub fn sync_input(&mut self, shown: &Shown, game: bool, covered: &[isize]) {
+        let visible = shown.accepts_input(self.m.id, game, covered, self.capturing);
+        if std::mem::replace(&mut self.input_visible, visible) != visible {
+            win::visible(self.input, visible);
+        }
     }
 
     /// A capture owns both the picture and pointer. Leave the reserved work area intact.
-    pub fn capture(&mut self, on: bool, game: bool) {
+    pub fn capture(&mut self, on: bool) {
         if std::mem::replace(&mut self.capturing, on) == on {
             return;
         }
         self.hide_at = None;
         win::visible(self.show, !on && self.side != Side::Gone);
-        self.vanish(game);
     }
 
     /// Finish what was scheduled. Returns when to look again.
@@ -987,6 +998,32 @@ fn plan_thumbs(list: &[(isize, Rect)], shown: bool, pending_at: Option<Instant>,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn game_leaves_the_other_bar_clickable_without_a_focus_change() {
+        let mut shown = Shown::default();
+        for (game, desktop) in [(1, 2), (2, 1)] {
+            assert!(!shown.accepts_input(game, true, &[game], false));
+            assert!(shown.accepts_input(desktop, true, &[game], false));
+            shown.panel = Some(Panel { what: What::Calendar, monitor: desktop, from: Rect::default() });
+            assert!(shown.accepts_input(desktop, true, &[game], false));
+            assert!(!shown.accepts_input(game, true, &[game], false));
+            shown.panel = None;
+            assert!(shown.accepts_input(desktop, true, &[game], false));
+        }
+    }
+
+    #[test]
+    fn capture_and_start_restore_input_only_where_needed() {
+        let mut shown = Shown { panel: Some(Panel { what: What::Start, monitor: 1, from: Rect::default() }), ..Default::default() };
+        assert!(shown.accepts_input(1, true, &[1], false));
+        assert!(!shown.accepts_input(1, true, &[1], true));
+        assert!(!shown.accepts_input(2, true, &[1], true));
+        shown.panel = None;
+        assert!(!shown.accepts_input(1, true, &[1], false));
+        assert!(shown.accepts_input(2, true, &[1], false));
+        assert!(shown.accepts_input(1, false, &[], false));
+    }
+
     #[test]
     fn refreshes_do_not_starve_pending_window_previews() {
         let t0 = Instant::now();

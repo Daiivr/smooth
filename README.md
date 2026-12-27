@@ -10,6 +10,7 @@ The preview uses sample data. [Build and try it](#getting-it) or read the [upstr
 - Click the song for playback controls or the clock for your calendar. Each opens in its own compact panel.
 - The music pill keeps a fixed width as songs change. Long titles scroll within it when animations and “Scroll long titles” are enabled.
 - Click the network and volume group for sound output, volume, the mixer and tray icons. Win+A opens full Quick Settings.
+- While a full-screen game has focus, the taskbar on your other monitor still responds to the first click.
 - Smooth steps aside on every monitor while EaseUS ScreenShot or Windows Snipping Tool shows its full-screen selector. Finishing or cancelling the capture brings the bar back.
 - Click the overlapping notification icons or the clock badge to see your messages.
 - The status bar shows Ethernet or Wi-Fi according to the active connection, volume and the battery level of an active wireless Logitech mouse.

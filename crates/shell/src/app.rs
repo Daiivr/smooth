@@ -1460,7 +1460,8 @@ impl App {
     fn check_capture(&mut self) -> bool {
         let active = wins::capturing();
         for s in &mut self.screens {
-            s.capture(active, self.game);
+            s.capture(active);
+            s.sync_input(&self.shown, self.game, &self.covered);
         }
         if active {
             // Recheck even on Escape, when no screenshot or clipboard event arrives.
@@ -1506,10 +1507,12 @@ impl App {
             } else {
                 self.take_over();
             }
-            for s in &self.screens {
-                s.vanish(game);
-            }
             self.dirty |= topic::CLOCK;
+        }
+        // Native Start can temporarily minimize an exclusive game. Only its previous
+        // screen should stay out of the way while the Windows overlay has focus.
+        if game && covered.is_empty() {
+            covered.clone_from(&self.covered);
         }
         if let Some(m) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
@@ -1532,7 +1535,8 @@ impl App {
     pub fn aside(&mut self) {
         for n in 0..self.screens.len() {
             let id = self.screens[n].m.id;
-            let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
+            let full = self.covered.contains(&id);
+            self.screens[n].sync_input(&self.shown, self.game, &self.covered);
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
             let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
@@ -1676,11 +1680,6 @@ impl App {
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
-        if self.game && matches!(what, What::Start | What::Switcher) {
-            if let Some(screen) = self.screen(monitor) {
-                screen.vanish(false);
-            }
-        }
         let fresh = self.panel() != Some(&what);
         self.st.quick_root = match (&what, self.panel()) {
             (What::Quick(root @ (Quick::AudioTray | Quick::Main)), _) => *root,
@@ -1692,6 +1691,10 @@ impl App {
         }
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
+        // Start and the switcher need their input window visible before requesting focus.
+        if let Some(screen) = self.screens.iter_mut().find(|s| s.m.id == monitor) {
+            screen.sync_input(&self.shown, self.game, &self.covered);
+        }
         self.passing = None;
         self.shown.tip = None;
         self.st.monitor = monitor;
@@ -1817,11 +1820,6 @@ impl App {
             }
         }
         self.before = 0;
-        if self.game {
-            if let Some(screen) = self.screen(p.monitor) {
-                screen.vanish(true);
-            }
-        }
     }
     pub fn forget_password(&mut self) {
         self.st.wifi_ask = None;
