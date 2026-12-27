@@ -8,7 +8,7 @@ The preview uses sample data. [Build and try it](#getting-it) or read the [upstr
 - Start, Search and Switch windows sit next to your pinned and running apps.
 - The player puts the cover, title, artist and waveform on one line.
 - Click the overlapping notification icons or the clock badge to see your messages.
-- Quick settings shows Wi-Fi, volume and the battery level of an active wireless Logitech mouse.
+- The status bar shows Ethernet or Wi-Fi according to the active connection, volume and the battery level of an active wireless Logitech mouse.
   Smooth checks the local G HUB agent once a minute and hides the reading when unavailable.
 - Claude and Codex each have a transparent icon, a ring and a percentage. Hover for names or click for details.
   The [icons and their license](crates/shell/res/lobe-icons/) are bundled in the executable.

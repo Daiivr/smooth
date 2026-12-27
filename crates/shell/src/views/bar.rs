@@ -108,8 +108,12 @@ fn detail(st: &State, i: Island) -> String {
         Island::Clock => smooth_core::i18n::long_date(Date::of(st.now)) + ", " + &st.clock(minutes(st.now)),
         Island::Notifications => st.unread().to_string(),
         Island::Status => {
-            let wifi = if st.net.wireless { &st.net.name } else { tr("Not connected") };
-            let mut text = format!("Wi-Fi: {wifi}, {}: {}", tr("Volume"), percent(if st.sound.muted { 0.0 } else { st.sound.volume }));
+            let (kind, name) = match st.net.name.as_str() {
+                "" => (tr("Network"), tr("Not connected")),
+                name if st.net.wireless => ("Wi-Fi", name),
+                name => ("Ethernet", name),
+            };
+            let mut text = format!("{kind}: {name}, {}: {}", tr("Volume"), percent(if st.sound.muted { 0.0 } else { st.sound.volume }));
             if let Some(mouse) = &st.mouse {
                 text.push_str(&format!(", {}: {}", mouse.name, smooth_core::i18n::percent(mouse.percent)));
             }
@@ -339,8 +343,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(12.0);
-            let signal = if st.net.wireless { st.net.bars.min(4) } else { 0 };
-            f.icon(g::WIFI[signal as usize], 14.0, if st.net.wireless && st.net.online { c.text } else { c.dim });
+            f.icon(net_glyph(st), 14.0, if st.net.online { c.text } else { c.dim });
             f.gap(9.0);
             f.icon(volume_glyph(st), 14.0, if st.sound.muted { c.dim } else { c.text });
             if let Some(mouse) = &st.mouse {
@@ -873,6 +876,26 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn status_follows_the_active_network_even_with_wifi_enabled() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.net.wifi = Some(true);
+        st.net.online = true;
+        st.net.name = "Desk".into();
+        assert_eq!(net_glyph(&st), g::ETHERNET);
+        assert!(detail(&st, Island::Status).starts_with("Ethernet: Desk,"));
+        st.net.wireless = true;
+        st.net.name = "Home".into();
+        st.net.bars = 3;
+        assert_eq!(net_glyph(&st), g::WIFI[3]);
+        assert!(detail(&st, Island::Status).starts_with("Wi-Fi: Home,"));
+        st.net = Default::default();
+        assert_eq!(net_glyph(&st), g::OFFLINE);
+        assert!(detail(&st, Island::Status).contains(tr("Not connected")));
+    }
+
     #[test]
     fn launcher_reserves_exactly_enough_space_for_apps_and_overflow() {
         use super::*;
