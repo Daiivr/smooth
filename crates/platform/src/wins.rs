@@ -396,6 +396,51 @@ fn is_fullscreen_window(class: &str, style: WINDOW_STYLE, zoomed: bool, r: RECT,
     r.left <= q.left && r.top <= q.top && r.right >= q.right && r.bottom >= q.bottom
 }
 
+// Capture tools can span the virtual desktop or use a separate, non-activating
+// window on each screen. Their background tray process alone means nothing.
+fn capture_tool(exe: &str) -> bool {
+    let name = file_stem(exe);
+    ["easeus.screenshot", "ScreenClippingHost", "SnippingTool"].iter().any(|s| name.eq_ignore_ascii_case(s))
+}
+
+fn capture_bounds(r: RECT, screen: RECT, style: WINDOW_STYLE) -> bool {
+    !style.contains(WS_CAPTION) && r.left <= screen.left && r.top <= screen.top && r.right >= screen.right && r.bottom >= screen.bottom
+}
+
+fn capture_window(w: HWND) -> bool {
+    unsafe {
+        if !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() || GetAncestor(w, GA_ROOT) != w {
+            return false;
+        }
+        let owner = pid(w);
+        if owner == 0 || owner == GetCurrentProcessId() {
+            return false;
+        }
+        let mut r = RECT::default();
+        let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if GetWindowRect(w, &mut r).is_err() || !GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONULL), &mut m).as_bool() {
+            return false;
+        }
+        capture_bounds(r, m.rcMonitor, WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32)) && !cloaked(w) && process_path(owner).is_some_and(|exe| capture_tool(&exe))
+    }
+}
+
+/// Include tool windows omitted from the taskbar and the foreground app list.
+pub fn capturing() -> bool {
+    unsafe extern "system" fn check(w: HWND, found: LPARAM) -> BOOL {
+        if capture_window(w) {
+            unsafe { *(found.0 as *mut bool) = true };
+            return false.into();
+        }
+        true.into()
+    }
+    let mut found = false;
+    unsafe {
+        let _ = EnumWindows(Some(check), LPARAM(&mut found as *mut bool as isize));
+    }
+    found
+}
+
 /// The monitor a window covers completely, taskbar area included.
 pub fn fullscreen(h: isize) -> Option<isize> {
     unsafe {
@@ -525,6 +570,8 @@ pub fn hide_bubble(h: isize) {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Change {
+    /// A screen selector appeared, possibly without taking the keyboard.
+    Capture,
     /// Something appeared, disappeared, moved between desktops, was dropped somewhere or minimised.
     List,
     /// Another process took the foreground.
@@ -571,6 +618,9 @@ pub fn watch(post: Post<Change>) {
                 Change::Moved
             }
             EVENT_OBJECT_SHOW => {
+                if capture_window(h) {
+                    return tell(Change::Capture);
+                }
                 match class(h).as_str() {
                     "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => {}
                     ISLAND if is_bubble(h) => return tell(Change::Bubble(id(h))),
@@ -707,6 +757,23 @@ mod tests {
         assert!(!bubble_size(RECT { left: 2200, top: 300, right: 3500, bottom: 700 }, screen), "Alt+Tab");
         assert!(!bubble_size(RECT::default(), screen));
     }
+    #[test]
+    fn capture_can_span_both_monitors_without_hiding_for_the_editor() {
+        let left = RECT { left: -1920, top: 0, right: 0, bottom: 1080 };
+        let right = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let both = RECT { left: -1920, ..right };
+        assert!(capture_bounds(both, left, WS_POPUP));
+        assert!(capture_bounds(both, right, WS_POPUP));
+        assert!(capture_bounds(left, left, WS_POPUP));
+        assert!(!capture_bounds(right, left, WS_POPUP));
+        assert!(!capture_bounds(RECT { bottom: 1028, ..left }, left, WS_POPUP));
+        assert!(!capture_bounds(both, left, WS_CAPTION | WS_MAXIMIZE));
+        assert!(capture_tool(r"C:\Program Files (x86)\EaseUS\ScreenShot\bin\easeus.screenshot.exe"));
+        assert!(capture_tool(r"C:\Windows\ScreenClippingHost.exe"));
+        assert!(capture_tool("snippingtool.exe"));
+        assert!(!capture_tool("NotSnippingTool.exe"));
+    }
+
     #[test]
     fn click_through_and_overlay_styles() {
         assert!(click_through(WS_EX_TRANSPARENT | WS_EX_LAYERED));

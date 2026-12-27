@@ -176,6 +176,7 @@ pub struct Overlay {
     unseen: bool,
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
+    capturing: bool,
     hide_at: Option<Instant>,
 }
 
@@ -237,6 +238,7 @@ impl Overlay {
             alone: false,
             unseen: false,
             kept_off: false,
+            capturing: false,
             hide_at: None,
         };
         win::visible(show, true);
@@ -777,6 +779,9 @@ impl Overlay {
     }
     fn wake(&mut self) {
         self.hide_at = None;
+        if self.capturing {
+            return;
+        }
         win::visible(self.show, true);
         win::raise(self.show);
         win::raise(self.input);
@@ -873,7 +878,17 @@ impl Overlay {
     }
     /// For games: not even the thread at the edge stays.
     pub fn vanish(&self, gone: bool) {
-        win::visible(self.input, !gone);
+        win::visible(self.input, !gone && !self.capturing);
+    }
+
+    /// A capture owns both the picture and pointer. Leave the reserved work area intact.
+    pub fn capture(&mut self, on: bool, game: bool) {
+        if std::mem::replace(&mut self.capturing, on) == on {
+            return;
+        }
+        self.hide_at = None;
+        win::visible(self.show, !on && self.side != Side::Gone);
+        self.vanish(game);
     }
 
     /// Finish what was scheduled. Returns when to look again.
@@ -923,6 +938,9 @@ impl Overlay {
         next
     }
     pub fn raise(&self) {
+        if self.capturing {
+            return;
+        }
         if self.side != Side::Gone {
             win::raise(self.show);
             win::raise(self.input);

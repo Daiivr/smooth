@@ -840,6 +840,7 @@ impl App {
         }
         if ACTIVATED.contains(&code) {
             self.activated();
+            self.check_capture();
             for s in &self.screens {
                 // A tray app's own popup must be free to appear over Quick settings.
                 if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
@@ -991,6 +992,9 @@ impl App {
             }
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
+            Msg::Windows(wins::Change::Capture) => {
+                self.check_capture();
+            }
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
@@ -1453,8 +1457,24 @@ impl App {
         }
     }
 
+    fn check_capture(&mut self) -> bool {
+        let active = wins::capturing();
+        for s in &mut self.screens {
+            s.capture(active, self.game);
+        }
+        if active {
+            // Recheck even on Escape, when no screenshot or clipboard event arrives.
+            self.after(Tick::Look, 150);
+        }
+        active
+    }
+
     /// Step aside on screens where something covers everything; respect the Start and switcher preferences in games.
     pub fn look_around(&mut self) {
+        if self.check_capture() {
+            // The selector isn't a game or a video. Preserve the state underneath it.
+            return;
+        }
         let foreground = wins::foreground();
         // Start takes focus from the game. Keep checking the window it will return to.
         let front = if self.game && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
