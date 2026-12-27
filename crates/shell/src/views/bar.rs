@@ -13,6 +13,9 @@ use smooth_core::{rect, Rect};
 
 pub const H: f32 = 34.0;
 pub const PILL_H: f32 = H;
+const MUSIC_TEXT: f32 = 158.0;
+// Cover, waveform and their spacing stay put as tracks change.
+const MUSIC_EDGES: f32 = 6.0 + 22.0 + 8.0 + 10.0 + 18.0 + 12.0;
 pub const SLOT: f32 = 30.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
@@ -708,25 +711,24 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(6.0);
             f.add(22.0, cover);
             f.gap(8.0);
-            // Let the title use any space a short or absent artist leaves free.
-            let line = (width - 76.0).min(158.0);
-            let full = f.sh.measure(&t.title, 12.0, 600, None).0;
-            let artist = if t.artist.is_empty() { 0.0 } else { f.sh.measure(&t.artist, 12.0, 400, None).0.ceil() + 1.0 };
-            let artist = if line < 112.0 && full.ceil() + 7.0 + artist > line { 0.0 } else { artist };
-            let gap = if artist > 0.0 { 6.0 } else { 0.0 };
-            let title = (full.ceil() + 1.0).min(line - gap - artist.min(58.0));
-            f.add(title, |ui, r| {
+            // Reserve the entire line even when the track uses only a few letters.
+            f.add((width - MUSIC_EDGES).min(MUSIC_TEXT), |ui, mut line| {
+                let full = ui.p.measure(&t.title, 12.0, 600);
+                let artist = if t.artist.is_empty() { 0.0 } else { ui.p.measure(&t.artist, 12.0, 400).ceil() + 1.0 };
+                let show_artist = artist > 0.0 && (line.w >= 112.0 || full.ceil() + 7.0 + artist <= line.w);
+                let available = if show_artist { line.w - 6.0 - artist.min(58.0) } else { line.w };
+                let title = line.cut_left((full.ceil() + 1.0).min(available));
                 let style = Ui::style(12.0, 600, c.text, Align::Left);
-                if full > r.w && st.cfg.look.marquee && st.look.animations {
-                    ui.out.marquee = Some((r, t.title.clone(), style));
+                if full > title.w && st.cfg.look.marquee && st.look.animations {
+                    ui.out.marquee = Some((title, t.title.clone(), style));
                 } else {
-                    ui.p.text(&t.title, r, style);
+                    ui.p.text(&t.title, title, style);
+                }
+                if show_artist {
+                    line.cut_left(6.0);
+                    ui.text(&t.artist, line, 12.0, 400, c.dim);
                 }
             });
-            if artist > 0.0 {
-                f.gap(gap);
-                f.add(artist.min(line - title - gap), |ui, r| ui.text(&t.artist, r, 12.0, 400, c.dim));
-            }
             f.gap(10.0);
             f.add(18.0, |ui, r| {
                 let coral = rgb(if c.dark { 0xff724f } else { 0xb23d1e });
@@ -887,8 +889,7 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn clock_sound_and_music_open_distinct_panels() {
+    fn playing() -> super::State {
         use super::*;
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
@@ -906,6 +907,27 @@ mod tests {
             can_seek: true,
             sources: 1,
         });
+        st
+    }
+
+    #[test]
+    fn music_width_is_independent_of_track_metadata() {
+        use super::*;
+        let mut st = playing();
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 9, monitor: 0, w: 1684.0, h: 947.0 };
+        for (title, artist) in [("A", ""), ("Reverie", "INNERVERSE"), ("A very long song title that needs to scroll", "A very long artist name")] {
+            let track = st.track.as_mut().unwrap();
+            track.title = title.into();
+            track.artist = artist.into();
+            assert_eq!(size(&st, &sh, ctx, Island::Pill), (234.0, PILL_H));
+        }
+    }
+
+    #[test]
+    fn clock_sound_and_music_open_distinct_panels() {
+        use super::*;
+        let st = playing();
         assert!(matches!(whole(&st, Island::Pill), Some((_, Act::Toggle(What::Player)))));
         assert!(matches!(whole(&st, Island::Clock), Some((_, Act::Toggle(What::Calendar)))));
         assert!(matches!(whole(&st, Island::Status), Some((_, Act::Toggle(What::Quick(Quick::AudioTray))))));

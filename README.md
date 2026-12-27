@@ -8,6 +8,7 @@ The preview uses sample data. [Build and try it](#getting-it) or read the [upstr
 - Click the clipboard next to Search for your recent copies. Right-click it to switch windows.
 - Start opens with only pinned apps. Type to search all apps and files, then clear the box to return to your pins.
 - Click the song for playback controls or the clock for your calendar. Each opens in its own compact panel.
+- The music pill keeps a fixed width as songs change. Long titles scroll within it when animations and “Scroll long titles” are enabled.
 - Click the network and volume group for sound output, volume, the mixer and tray icons. Win+A opens full Quick Settings.
 - Click the overlapping notification icons or the clock badge to see your messages.
 - The status bar shows Ethernet or Wi-Fi according to the active connection, volume and the battery level of an active wireless Logitech mouse.
