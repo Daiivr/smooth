@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`
+/// `what out.png [light] [en|pl|ru|…] [scale=1.5] [width=1100] [wall=picture.jpg] [accent=#rrggbb]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -66,9 +66,10 @@ pub fn run(args: &[String]) -> Result<()> {
         };
         let out = args.get(1).cloned().unwrap_or("out.png".into());
         // The first pass finds out which pictures are needed.
+        let width = val("width").and_then(|s| s.parse::<u32>().ok()).unwrap_or(if name == "bar" { 1100 } else { 1920 });
         for _ in 0..2 {
             gfx.shared.cut();
-            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
+            let (w, h, px) = paint(&gfx, &st, &list, scale, width.clamp(320, 7680) as f32)?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -87,7 +88,30 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
-        "bar" => return Some(vec![]),
+        "bar" => {
+            st.cfg.bar.order = Config::default().bar.order;
+            st.code = None;
+            st.weather = None;
+            st.mouse = Some(os::mouse::Battery { name: "Wireless mouse".into(), percent: 78, charging: false });
+            // Use real icons where the sample apps are installed. No running windows,
+            // notifications or personal account data are read for a preview.
+            let apps = os::apps::installed();
+            let id = |name: &str, fallback: &str| apps.iter().find(|a| a.name == name).map_or_else(|| fallback.to_string(), |a| a.id.clone());
+            let sample = ["File Explorer", "Microsoft Edge", "Visual Studio Code", "Telegram Desktop", "Spotify", "Steam"];
+            st.tasks.truncate(sample.len());
+            for (task, name) in st.tasks.iter_mut().zip(sample) {
+                task.id = id(name, &task.id);
+            }
+            let mut notes = vec![];
+            for (i, name) in ["Discord", "Telegram Desktop", "Microsoft Edge", "Discord"].iter().enumerate() {
+                let mut n = st.notes[i % st.notes.len()].clone();
+                n.id = i as u32 + 1;
+                n.aumid = id(name, &n.aumid);
+                notes.push(n);
+            }
+            st.notes = notes;
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;
@@ -417,9 +441,12 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
             draw_sprite(p, &st.pal, &s.draw, s.r);
         }
         if let Some((r, c)) = out.wave {
+            let step = r.w / 5.0;
+            let width = (step * 0.62).round().max(2.0);
             for i in 0..5 {
                 let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
-                p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
+                let x = r.x + (i as f32 * step + (step - width) / 2.0).round();
+                p.fill(rect(x, r.cy() - h / 2.0, width, h), width / 2.0, c);
             }
         }
         if let Some((r, t, s)) = &out.marquee {
@@ -449,11 +476,11 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, width: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, monitor: 1, w: width, h: 1080.0 };
     let (w, h) = match list.first() {
-        None => (1920.0, 130.0),
+        None => (ctx.w, 68.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
             (s.0 + 80.0, s.1 + 80.0)
@@ -489,11 +516,14 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::Clock, Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, language: "en", accent: None });
+    if let Some(colour) = Color::parse(&st.cfg.look.accent) {
+        st.accent = colour;
+    }
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();

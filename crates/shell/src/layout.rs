@@ -8,7 +8,7 @@ use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
-pub const GAP: f32 = 8.0;
+pub const GAP: f32 = 7.0;
 pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
@@ -19,20 +19,46 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
-    // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    // Empty tray and notification islands retain their position without leaving gaps.
+    items.retain(|i| i.kind == Island::Apps || i.w > 0.0);
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
-        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
+        let (least, mut room) = (bar::apps_padding(*ctx, n), ctx.w - MARGIN * 2.0 - others);
+        // Shorten the text before losing the last app to an overflow button.
+        let short = least + n as f32 * bar::SLOT - room;
+        if short > 0.0 && short <= bar::SLOT && matches!(st.pill(), crate::state::Pill::Media) {
+            if let Some(p) = items.iter_mut().find(|p| p.kind == Island::Pill && p.w - short >= 190.0) {
+                p.w -= short.ceil();
+                room += short.ceil();
+            }
+        }
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {
             break;
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
-        let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
+        if let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) {
+            items.retain(|i| i.kind != out);
+            continue;
+        }
+        // Even Start and More must fit next to a long notification on a portrait display.
+        let missing = (least + if n > 0 { bar::SLOT } else { 0.0 } - room).ceil();
+        if missing <= 0.0 {
+            break;
+        }
+        let min_pill = match st.pill() {
+            crate::state::Pill::Media => bar::H,
+            crate::state::Pill::Toast => 158.0,
+            _ => f32::INFINITY,
+        };
+        if let Some(p) = items.iter_mut().find(|p| p.kind == Island::Pill && p.w - missing >= min_pill) {
+            p.w -= missing;
+            break;
+        }
+        let Some(out) = [Island::Clock, Island::Status].into_iter().find(|k| items.iter().any(|i| i.kind == *k)) else { break };
         items.retain(|i| i.kind != out);
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
@@ -118,6 +144,74 @@ mod tests {
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
     }
+    #[test]
+    fn compact_islands_share_a_baseline_and_empty_groups_leave_no_gaps() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1280.0, 720.0);
+        let row = islands(&st, &sh, &mut ctx, None);
+        assert_eq!(row.iter().map(|p| p.0).collect::<Vec<_>>(), [Island::Apps, Island::Pill, Island::Status, Island::Clock]);
+        assert!(row.windows(2).all(|p| p[0].1.right() + GAP == p[1].1.x));
+        assert!(row.iter().all(|(_, r)| r.h == 34.0 && r.bottom() == ctx.h - MARGIN));
+        st.tasks = vec![smooth_core::tasks::Task::default(); 80];
+        for w in [540.0, 800.0, 1024.0, 1366.0, 1920.0] {
+            ctx.w = w;
+            let row = islands(&st, &sh, &mut ctx, None);
+            assert!(ctx.apps < st.tasks.len());
+            assert!(row.iter().all(|(_, r)| r.x >= MARGIN && r.right() <= w - MARGIN));
+        }
+    }
+
+    #[test]
+    fn the_player_and_an_incoming_message_fit_next_to_a_full_bar() {
+        use std::time::{Duration, Instant};
+        let sh = shared();
+        let (mut ctx, mut st) = screen(540.0, 960.0);
+        st.tasks = vec![smooth_core::tasks::Task::default(); 12];
+        st.mouse = Some(smooth_platform::mouse::Battery { name: "Mouse".into(), percent: 100, charging: true });
+        st.track = Some(smooth_platform::media::Track {
+            app: "Player".into(),
+            title: "A long title".repeat(20),
+            artist: "Artist".repeat(20),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 240.0,
+            at: Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        });
+        let note = smooth_platform::notify::Note { id: 1, app: "Mail".into(), aumid: "Mail".into(), title: "Subject".repeat(20), body: "Message".repeat(50), at: 0, face: None, link: None };
+        st.notes.push(note.clone());
+        for toast in [None, Some(crate::state::Toast { note, until: Instant::now() + Duration::from_secs(10), to: crate::state::To::Sender })] {
+            st.toast = toast;
+            for w in [375.0, 540.0, 640.0, 800.0, 1030.0, 1485.0] {
+                ctx.w = w;
+                let row = islands(&st, &sh, &mut ctx, None);
+                assert!(row.iter().all(|(_, r)| r.x >= MARGIN && r.right() <= w - MARGIN), "{w}: {row:?}");
+                assert!(row.windows(2).all(|p| p[0].1.right() + GAP == p[1].1.x));
+                for must in [Island::Apps, Island::Pill] {
+                    assert!(row.iter().any(|(i, _)| *i == must));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn status_never_substitutes_the_computers_battery_for_the_mouse() {
+        let sh = shared();
+        let (ctx, mut st) = screen(1280.0, 720.0);
+        let width = |st: &State| bar::size(st, &sh, ctx, Island::Status).0;
+        let base = width(&st);
+        st.battery = Some(smooth_platform::power::Battery { percent: 80, charging: false, plugged: false, saver: false, minutes: None });
+        st.in_use.microphone.push("Recorder".into());
+        st.in_use.camera.push("Camera".into());
+        assert_eq!(width(&st), base);
+        st.mouse = Some(smooth_platform::mouse::Battery { name: "Wireless mouse".into(), percent: 47, charging: false });
+        assert!(width(&st) > base);
+    }
+
     #[test]
     fn tray_only_takes_space_for_visible_pins() {
         let sh = shared();

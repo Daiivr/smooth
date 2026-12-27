@@ -247,7 +247,7 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
-        let cfg = Config::load(&file("config.toml"));
+        let cfg = Config::load_compact(&util::data_dir());
         let look = util::system_look();
         win::register()?;
         let host = win::host()?;
@@ -287,7 +287,7 @@ impl App {
             shown: Shown::default(),
             dirty: topic::ALL,
             timers: vec![],
-            unsaved: Unsaved::default(),
+            unsaved: Unsaved { config: !file(Config::FILE).exists(), ..Unsaved::default() },
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
@@ -335,6 +335,8 @@ impl App {
         a.tidy();
         if a.st.stash.forget_codes() {
             a.unsaved.stash = true;
+        }
+        if a.unsaved.stash || a.unsaved.config {
             a.after(Tick::Save, 1000);
         }
         a.look();
@@ -549,6 +551,7 @@ impl App {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
+                jobs::mouse(&self.link);
                 self.screen_time();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
@@ -736,8 +739,9 @@ impl App {
                 }
                 // Clicking anywhere else closes what is open. If it is on another screen, the keyboard has only gone there.
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
-                // What is in the middle of the screen is a window of its own, and stays next to the others.
-                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) {
+                // Unlike Settings, the switcher opened from the bar should go away on an outside click.
+                let click_switcher = self.panel() == Some(&What::Switcher) && !keys::SWITCHING.load(Relaxed);
+                if !on && !self.soft && here(&self.shown.panel) && (click_switcher || !self.panel().is_some_and(in_the_middle)) {
                     self.close(false);
                 } else if !on {
                     if here(&self.shown.menu) {
@@ -961,6 +965,12 @@ impl App {
                 if st.net != n {
                     st.net = n;
                     self.dirty |= topic::NET;
+                }
+            }
+            Msg::Mouse(battery) => {
+                if st.mouse != battery {
+                    st.mouse = battery;
+                    self.dirty |= topic::POWER;
                 }
             }
             Msg::Screens(v) => {
@@ -1650,6 +1660,9 @@ impl App {
             }
         }
         let fresh = self.panel() != Some(&what);
+        if fresh && self.panel() == Some(&What::Switcher) {
+            self.clear_switch();
+        }
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.passing = None;
@@ -1664,9 +1677,10 @@ impl App {
             self.prepare(&what);
         }
         self.dirty |= topic::VIEW;
-        // A game can keep recentering the pointer until it loses foreground focus.
+        // Alt+Tab normally gets keys from the hook. The switcher opened from the bar needs focus,
+        // as does a game that keeps recentering the pointer until it loses foreground focus.
         let switcher = what == What::Switcher;
-        if !self.run.hands_off && (!switcher || self.game || wins::fullscreen(wins::foreground()).is_some() || win::cursor_confined()) {
+        if !self.run.hands_off && (!switcher || !keys::SWITCHING.load(Relaxed) || self.game || wins::fullscreen(wins::foreground()).is_some() || win::cursor_confined()) {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
                 let front = wins::foreground();
                 if front != h {
@@ -2190,7 +2204,7 @@ impl App {
         let st = &self.st;
         let mut ok = true;
         if u.config {
-            ok &= st.cfg.save(&file("config.toml")).is_ok();
+            ok &= st.cfg.save(&file(Config::FILE)).is_ok();
         }
         if u.todos {
             ok &= store::save(&file("todos.json"), &st.todos).is_ok();

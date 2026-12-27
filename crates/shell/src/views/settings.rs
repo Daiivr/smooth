@@ -179,7 +179,9 @@ macro_rules! picks {
 
 pub fn island_name(i: Island) -> &'static str {
     match i {
-        Island::Status => tr("Clock and status"),
+        Island::Status => tr("Quick settings"),
+        Island::Clock => tr("Clock"),
+        Island::Notifications => tr("Notifications"),
         Island::Tray => tr("Tray icons"),
         Island::Pill => tr("Pill"),
         Island::Apps => tr("Apps"),
@@ -408,11 +410,22 @@ fn rows(l: &mut List, p: Page) {
                     let sub = if p.maker == p.name { used } else { format!("{}, {used}", p.maker) };
                     let to = |s: Seat| -> Change {
                         let id = p.id.clone();
+                        let others: Vec<_> = st.accounts.iter().filter(|a| a.maker == p.maker && a.id != id).map(|a| a.id.clone()).collect();
                         Rc::new(move |c: &mut Config| {
+                            // Moving a second Claude or Codex account onto the compact bar replaces the first.
+                            if s == Seat::Bar && c.ai.detail == Detail::Numbers {
+                                for other in &others {
+                                    if c.ai.accounts.get(other) != Some(&Seat::Hidden) {
+                                        c.ai.accounts.insert(other.clone(), Seat::Panel);
+                                    }
+                                }
+                            }
                             c.ai.accounts.insert(id.clone(), s);
                         })
                     };
-                    l.pick(&p.name, &sub, &[(tr("On the bar"), Seat::Bar), (tr("In the panel"), Seat::Panel), (tr("Hidden"), Seat::Hidden)].map(|(n, s)| (n, seat == s, to(s))));
+                    let choices = [(tr("On the bar"), Seat::Bar), (tr("In the panel"), Seat::Panel), (tr("Hidden"), Seat::Hidden)].map(|(n, s)| (n, seat == s, to(s)));
+                    let panel_only = cfg.ai.detail == Detail::Numbers && !matches!(p.maker.as_str(), "Claude" | "Codex");
+                    l.pick(&p.name, &sub, if panel_only { &choices[1..] } else { &choices });
                 }
             }
             l.section(tr("On the bar"));

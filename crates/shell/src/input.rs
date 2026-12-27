@@ -796,6 +796,12 @@ impl App {
             return;
         }
         let menu = self.shown.menu.is_some();
+        if !menu && self.panel() == Some(&What::Switcher) && !keys::SWITCHING.load(Relaxed) {
+            if k == VK_TAB {
+                return self.choose(if shift { -1 } else { 1 });
+            }
+            return self.switch_key(k);
+        }
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
@@ -1077,11 +1083,7 @@ impl App {
             }
             Key::Switch(back) => {
                 if self.st.switch.is_empty() {
-                    self.windows();
-                    self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
-                    self.st.switch = self.switch_all.clone();
-                    self.st.selected = 0;
-                    self.st.drafts.remove(&Field::Filter);
+                    self.begin_switch();
                     // A quick press switches at once, without showing anything.
                     self.after(Tick::Switcher, 90);
                 }
@@ -1121,6 +1123,14 @@ impl App {
         util::thread("open", move || {
             util::run(program, "", false);
         });
+    }
+    /// The bar and Alt+Tab use the same window list. Only Alt+Tab advances before showing it.
+    pub fn begin_switch(&mut self) {
+        self.windows();
+        self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
+        self.st.switch = self.switch_all.clone();
+        self.st.selected = 0;
+        self.st.drafts.remove(&Field::Filter);
     }
     fn choose(&mut self, by: isize) {
         let n = self.st.switch.len();

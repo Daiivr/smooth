@@ -2,7 +2,7 @@
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
-use smooth_core::color::{Color, Palette};
+use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -10,6 +10,7 @@ pub mod g {
     //! Glyphs of Segoe Fluent Icons.
     pub const SETTINGS: char = '\u{E713}';
     pub const SEARCH: char = '\u{E721}';
+    pub const SWITCH: char = '\u{E7C4}';
     pub const REFRESH: char = '\u{E72C}';
     pub const WIFI: [char; 5] = ['\u{EB5E}', '\u{E872}', '\u{E873}', '\u{E874}', '\u{E701}'];
     pub const ETHERNET: char = '\u{E839}';
@@ -17,6 +18,7 @@ pub mod g {
     pub const BLUETOOTH: char = '\u{E702}';
     pub const VOLUME: [char; 4] = ['\u{E992}', '\u{E993}', '\u{E994}', '\u{E995}'];
     pub const MUTE: char = '\u{E74F}';
+    pub const MOUSE: char = '\u{E962}';
     pub const POWER: char = '\u{E7E8}';
     pub const LOCK: char = '\u{E72E}';
     pub const MOON: char = '\u{E708}';
@@ -394,6 +396,26 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 }
 
+/// Draw the same transparent marks in the details panel and on the bar.
+pub fn plan_icon(ui: &Ui, maker: &str, r: Rect) {
+    let mark = match maker {
+        "Claude" => Some(crate::icons::CLAUDE),
+        "Codex" => Some(crate::icons::CODEX),
+        _ => None,
+    };
+    if let Some(key) = mark {
+        if let Some(icon) = ui.st.icon(key) {
+            ui.p.image_fit(&icon, r, 1.0);
+        }
+        return;
+    }
+    let apps = &ui.st.apps;
+    match apps.iter().find(|a| a.name.eq_ignore_ascii_case(maker)).or_else(|| apps.iter().find(|a| a.name.starts_with(maker))) {
+        Some(a) => ui.picture(&IconRef::App(a.id.clone()), r),
+        None => letter(ui.p, &ui.c, maker, r),
+    }
+}
+
 pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.fill(r, r.h * 0.26, c.track);
     let l: String = name.chars().next().unwrap_or('?').to_uppercase().collect();
@@ -405,12 +427,13 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-        // Four drops around a point.
+        // Four panes in Windows blue, with a darker blue on light glass.
         Drawn::Mark => {
-            for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let s = r.h * 0.285;
-                let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
-                p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
+            let (top, bottom) = if c.dark { (rgb(0x68caff), rgb(0x229cf5)) } else { (rgb(0x168ada), rgb(0x0064c2)) };
+            let side = (r.h - 1.5) / 2.0;
+            for x in [r.x, r.right() - side] {
+                p.fill(rect(x, r.y, side, side), 1.5, top);
+                p.fill(rect(x, r.bottom() - side, side, side), 1.5, bottom);
             }
         }
     }

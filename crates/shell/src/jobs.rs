@@ -28,6 +28,7 @@ pub enum Msg {
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
     Net(os::net::Net),
+    Mouse(Option<os::mouse::Battery>),
     Screens(Vec<os::power::Screen>),
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
     InUse(os::privacy::InUse),
@@ -312,6 +313,18 @@ pub fn files(link: &Link, query: String) {
                 hits.extend(more);
                 link.send(Msg::Files(query, hits));
             }
+        }
+    });
+}
+
+pub fn mouse(link: &Link) {
+    // A resume can schedule the minute tick twice. Keep one local query in flight.
+    static READING: AtomicBool = AtomicBool::new(false);
+    let link = link.clone();
+    thread("mouse battery", move || {
+        if !READING.swap(true, SeqCst) {
+            link.send(Msg::Mouse(os::mouse::read()));
+            READING.store(false, SeqCst);
         }
     });
 }

@@ -93,6 +93,8 @@ impl Engine {
 #[serde(rename_all = "kebab-case")]
 pub enum Island {
     Status,
+    Clock,
+    Notifications,
     Pill,
     Apps,
     Memory,
@@ -110,6 +112,8 @@ pub enum Island {
 impl Island {
     pub const ALL: &'static [Island] = &[
         Island::Status,
+        Island::Clock,
+        Island::Notifications,
         Island::Pill,
         Island::Apps,
         Island::Memory,
@@ -123,9 +127,9 @@ impl Island {
         Island::Tray,
         Island::ShowDesktop,
     ];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    /// Always keep the launchers, Home, quick settings and the clock accessible.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Apps | Island::Status)
+        matches!(self, Island::Pill | Island::Apps | Island::Status | Island::Clock)
     }
 }
 
@@ -224,7 +228,7 @@ impl Bar {
 
 impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
-    pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const ICON_SIZE_MAX: f32 = 24.0;
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -313,20 +317,20 @@ impl Default for General {
             alt_tab: true,
             media_keys: true,
             clips_key: true,
-            clock: Clock::Auto,
+            clock: Clock::H24,
             week_starts_monday: true,
             welcomed: false,
-            updates: true,
+            updates: false,
         }
     }
 }
 impl Default for Look {
     fn default() -> Self {
         Self {
-            theme: Theme::Auto,
+            theme: Theme::Dark,
             glass: Glass::Live,
-            tint: 0.62,
-            accent: String::new(),
+            tint: 0.93,
+            accent: "#52bcff".into(),
             font: String::new(),
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
@@ -340,13 +344,13 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Apps, Pill, Notifications, Tray, Status, Ai, Clock],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Never,
             reserve_space: true,
-            icon_size: 26.0,
+            icon_size: 21.0,
             magnify: true,
             middle_click_closes: false,
             labels: true,
@@ -392,7 +396,7 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Numbers, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
@@ -405,6 +409,28 @@ impl Ai {
     }
 }
 impl Config {
+    /// Keep the original installation's preferences intact. Import its pins, shortcuts,
+    /// data sources and other choices only until the fork has its own settings.
+    pub const FILE: &'static str = "compact.toml";
+    pub fn load_compact(dir: &Path) -> Config {
+        let path = dir.join(Self::FILE);
+        if path.exists() {
+            return Self::load(&path);
+        }
+        let defaults = Self::default();
+        let Some(text) = crate::store::read(&dir.join("config.toml")) else { return defaults };
+        let mut c = Self::parse(&text);
+        c.bar.order = defaults.bar.order;
+        c.bar.icon_size = defaults.bar.icon_size;
+        c.general.clock = defaults.general.clock;
+        c.general.updates = defaults.general.updates;
+        c.look.theme = defaults.look.theme;
+        c.look.tint = defaults.look.tint;
+        c.look.accent = defaults.look.accent;
+        c.ai.detail = defaults.ai.detail;
+        c
+    }
+
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
         let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
@@ -455,8 +481,12 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
-        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
-        self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+        if !self.bar.order.contains(&Island::Clock) {
+            let status = self.bar.order.iter().position(|i| *i == Island::Status).unwrap();
+            self.bar.order.insert(status + 1, Island::Clock);
+        }
+        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { Look::default().tint };
+        self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { Bar::default().icon_size };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
@@ -480,6 +510,30 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn compact_settings_import_pins_once_and_leave_the_original_alone() {
+        let dir = std::env::temp_dir().join(format!("smooth-compact-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("config.toml");
+        let old = "[bar]\npins = ['editor']\ntray_pins = ['app:chat:1']\norder = ['cpu', 'apps', 'pill', 'status']\nicon_size = 30\n[ai]\ndetail = 'names'\n[general]\nclock = 'h12'\n";
+        std::fs::write(&source, old).unwrap();
+        let mut c = Config::load_compact(&dir);
+        assert_eq!(c.bar.order, Bar::default().order);
+        assert_eq!(c.bar.icon_size, 21.0);
+        assert_eq!(c.ai.detail, Detail::Numbers);
+        assert_eq!(c.general.clock, Clock::H24);
+        assert_eq!(c.bar.pins.as_ref().unwrap(), &["editor"]);
+        assert_eq!(c.bar.tray_pins, ["app:chat:1"]);
+        c.bar.order.push(Island::Cpu);
+        c.general.clock = Clock::H12;
+        c.save(&dir.join(Config::FILE)).unwrap();
+        assert_eq!(Config::load_compact(&dir), c);
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), old);
+        std::fs::remove_file(source).unwrap();
+        std::fs::remove_file(dir.join(Config::FILE)).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");
@@ -532,8 +586,8 @@ mod tests {
     #[test]
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
-        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Apps, Island::Status] {
+        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, Look::default().tint, "Ola", Size::Normal));
+        for must in [Island::Pill, Island::Apps, Island::Status, Island::Clock] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());

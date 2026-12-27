@@ -1,7 +1,19 @@
-<p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
-<h1 align="center">Smooth</h1>
-<p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
-<p align="center"><a href="https://github.com/fursonek/smooth/releases/latest">Download</a> · <a href="https://discord.gg/ypYdthMUR6">Discord</a> · <a href="CHANGELOG.md">What is new</a></p>
+# Smooth Compact
+
+![Compact Windows bar with six groups and a single-line music player](docs/images/compact.png)
+
+This fork of [Smooth](https://github.com/fursonek/smooth) for Windows 11 uses 34 px islands with 7 px gaps.
+The preview uses sample data. [Build and try it](#getting-it) or read the [upstream changelog](CHANGELOG.md).
+
+- Start, Search and Switch windows sit next to your pinned and running apps.
+- The player puts the cover, title, artist and waveform on one line.
+- Click the overlapping notification icons or the clock badge to see your messages.
+- Quick settings shows Wi-Fi, volume and the battery level of an active wireless Logitech mouse.
+  Smooth checks the local G HUB agent once a minute and hides the reading when unavailable.
+- Claude and Codex each have a transparent icon, a ring and a percentage. Hover for names or click for details.
+  The [icons and their license](crates/shell/res/lobe-icons/) are bundled in the executable.
+
+The panels below are illustrated with screenshots from the original project.
 
 ![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
 
@@ -15,8 +27,8 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 
 ## What it does
 
-**The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
-activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
+**The bar** also offers memory, processor, disks, network, GitHub activity, screen time and wallpaper under *Settings → Bar*.
+Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
 previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
 screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
 while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
@@ -51,8 +63,8 @@ its file is, or uninstalls it.
 
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
 
-**AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
-quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
+**AI plan limits** default to the *Numbers* view, with one Claude account and one Codex account on the bar when available.
+Additional providers stay in the panel. A click shows how much of every limit is left, when it starts over, and whether it will last at
 this pace. The numbers come from what other programs keep on your computer: [T3 Code](https://github.com/pingdotgg/t3code)
 (every account you use in it), the Claude app, Claude Code, Codex, or [any file or address of your own](#limits-from-anywhere).
 
@@ -64,7 +76,7 @@ mode, colour picker, night light, and the icons other programs keep in the notif
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
-Colours follow the wallpaper. There is a dark and a light theme, keyboard control everywhere, names and values for screen readers,
+The default is dark glass with a blue accent. There is also a light theme, keyboard control everywhere, names and values for screen readers,
 and no movement when Windows is told to show no animations.
 
 **Languages:** English, Čeština, Deutsch, Español, Français, Italiano, Magyar, Polski, Português, Tiếng Việt, Türkçe, Русский, 日本語,
@@ -112,7 +124,9 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest). It is one file:
+Install [Rust](https://rustup.rs) and the Visual Studio C++ build tools. From the checkout, run
+`cargo build --release --locked -p smooth-shell`. The program is in `target\release`.
+If Smooth is already running, quit it from the bar menu before launching this build.
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
@@ -120,21 +134,20 @@ smooth.exe              the real thing
 smooth.exe --install    copies it to your programs, with a shortcut
 ```
 
-The file is not signed, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
-Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
+The file is unsigned, so Windows may warn about it the first time. Use the portable executable to keep the original
+installation in place. Both builds use the same install location for `--install`.
 
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
-`%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand. They are only deleted if you say so.
+`%LOCALAPPDATA%\Smooth`. On first run, this fork imports pins and preferences from `config.toml`, applies the compact style,
+and saves its settings to `compact.toml`. Other local data, including the clipboard stash and to-dos, is shared.
 
 Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.
 
-**Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
-it. Smooth is back within a second or two, with the timer still running. If the new version does not start, the old one takes its place
-again. Nothing is installed without that click, and *Settings → About* has a switch to stop looking.
+**Updates** are off by default. Enable checks under *Settings → About* to look for releases of this fork.
 
 ## What it costs
 
-Release build, Ryzen 7 9800X3D, Radeon RX 7900 XTX, Windows 11 build 26300, December 2026:
+Upstream measurements for the original release build on a Ryzen 7 9800X3D, Radeon RX 7900 XTX, Windows 11 build 26300, December 2026
 
 | | |
 |---|---|
@@ -150,13 +163,12 @@ time at rest comes from reading the load for the islands every two seconds, and 
 
 ## Privacy
 
-There is no telemetry and no account. One thing is on from the start, and can be switched off under *Settings → About*: a few times a
-day Smooth asks GitHub whether there is a new version. GitHub sees what it sees of every visitor, an address and the name of the program. Everything
-else talks to the network only once you switch it on:
+There is no telemetry or account. The mouse indicator reads device and battery status locally from Logitech G HUB
+at `127.0.0.1:9010`. The following features use external services when configured.
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
+| New versions | [GitHub](https://github.com/Daiivr/smooth/releases) receives a release check if enabled |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |

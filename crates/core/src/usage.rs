@@ -85,18 +85,29 @@ impl Plan {
     }
 }
 
-/// Where each account is shown. Unless told otherwise, the first account of each of the first three
-/// services is on the bar.
+/// The compact bar reserves its two positions for Claude and Codex. Other
+/// providers remain available in the panel and in the other display modes.
 pub fn seats(cfg: &Ai, plans: &[Plan]) -> Vec<Seat> {
     let mut makers: Vec<&str> = vec![];
     plans
         .iter()
         .map(|p| {
+            let seat = cfg.accounts.get(&p.id).copied();
+            if cfg.detail == crate::config::Detail::Numbers {
+                if seat == Some(Seat::Hidden) {
+                    return Seat::Hidden;
+                }
+                if !matches!(p.maker.as_str(), "Claude" | "Codex") || seat == Some(Seat::Panel) || makers.contains(&p.maker.as_str()) {
+                    return Seat::Panel;
+                }
+                makers.push(&p.maker);
+                return Seat::Bar;
+            }
             let first = !makers.contains(&p.maker.as_str());
             if first {
                 makers.push(&p.maker);
             }
-            cfg.accounts.get(&p.id).copied().unwrap_or(if first && makers.len() <= 3 { Seat::Bar } else { Seat::Panel })
+            seat.unwrap_or(if first && makers.len() <= 3 { Seat::Bar } else { Seat::Panel })
         })
         .collect()
 }
@@ -419,10 +430,19 @@ mod tests {
     fn one_account_of_each_service_is_on_the_bar() {
         let p = |id: &str, maker: &str| Plan { id: id.into(), maker: maker.into(), ..Default::default() };
         let all = [p("a", "A"), p("a2", "A"), p("b", "B"), p("c", "C"), p("d", "D")];
-        let mut cfg = Ai::default();
+        let mut cfg = Ai { detail: crate::config::Detail::Names, ..Ai::default() };
         assert_eq!(seats(&cfg, &all), [Seat::Bar, Seat::Panel, Seat::Bar, Seat::Bar, Seat::Panel]);
         cfg.accounts = [("a".to_string(), Seat::Hidden), ("a2".to_string(), Seat::Bar)].into();
         assert_eq!(seats(&cfg, &all)[..2], [Seat::Hidden, Seat::Bar]);
+    }
+    #[test]
+    fn compact_limits_show_at_most_one_account_for_each_mark() {
+        let p = |id: &str, maker: &str| Plan { id: id.into(), maker: maker.into(), ..Default::default() };
+        let all = [p("other", "Other"), p("a", "Claude"), p("b", "Codex"), p("c", "Claude")];
+        let mut cfg = Ai::default();
+        assert_eq!(seats(&cfg, &all), [Seat::Panel, Seat::Bar, Seat::Bar, Seat::Panel]);
+        cfg.accounts = [("a".into(), Seat::Hidden), ("b".into(), Seat::Panel), ("other".into(), Seat::Bar)].into();
+        assert_eq!(seats(&cfg, &all), [Seat::Panel, Seat::Hidden, Seat::Panel, Seat::Bar]);
     }
     #[test]
     fn predicts() {

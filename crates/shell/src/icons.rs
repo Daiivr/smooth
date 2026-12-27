@@ -12,8 +12,30 @@ pub const FACE: &str = "face:";
 /// Pictures to look at closely: only a few of them are kept.
 pub const BIG: &str = "big:";
 
+pub const CLAUDE: &str = "plan:claude";
+pub const CODEX: &str = "plan:codex";
+
 /// Slow; runs on a worker thread. `window` is one of the app's, if it has any.
 pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
+    // Render the marks without the launcher tiles. These are cached alongside the
+    // other icons and work even if the user only has the command-line tools.
+    if key == CLAUDE {
+        return image::decode(include_bytes!("../res/lobe-icons/claude-color.png"), 64).ok();
+    }
+    if key == CODEX {
+        let mut icon = image::decode(include_bytes!("../res/lobe-icons/codex.png"), 64).ok()?;
+        // Tint the transparent mask in premultiplied BGRA, including its antialiased edges.
+        for (y, row) in icon.bgra.chunks_exact_mut(icon.w as usize * 4).enumerate() {
+            let t = y as f32 / icon.h as f32;
+            for p in row.as_chunks_mut::<4>().0 {
+                let a = p[3] as f32 / 255.0;
+                p[0] = p[3];
+                p[1] = ((184.0 - 87.0 * t) * a).round() as u8;
+                p[2] = ((158.0 - 85.0 * t) * a).round() as u8;
+            }
+        }
+        return Some(icon);
+    }
     if let Some(p) = key.strip_prefix("preview:") {
         return apps::preview(p, 256);
     }

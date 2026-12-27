@@ -56,6 +56,9 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
+                    if w == What::Switcher {
+                        self.begin_switch();
+                    }
                     let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
@@ -167,6 +170,14 @@ impl App {
                 self.dirty |= topic::TIMER;
             }
 
+            Act::Tab(Tab::Notes) if matches!(at.slot, Slot::Bar(smooth_core::config::Island::Clock | smooth_core::config::Island::Notifications)) => {
+                if self.is_open(&What::Home, at.monitor) && self.st.tab == Tab::Notes {
+                    self.close(true);
+                } else {
+                    self.st.tab = Tab::Notes;
+                    self.open(What::Home, Some(at.monitor), Some(at.from));
+                }
+            }
             Act::Tab(t) => {
                 self.set_field(None);
                 self.st.tab = t;
